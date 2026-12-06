@@ -5,6 +5,7 @@ import { grade } from './grade.js';
 import { render } from './prompts.js';
 import { review as runReview } from './review.js';
 
+const TRAIL_MAX = 1500;
 const TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep'];
 
 /**
@@ -21,6 +22,7 @@ export async function runTask({ task, fixtureDir, agent, lessons = [], maxIters 
   const ws = createWorkspace(fixtureDir);
   try {
     let feedback = '';
+    const trail = [];
     let costUsd = 0;
     let iterations = 0;
     let firstTryPass = false;
@@ -39,6 +41,7 @@ export async function runTask({ task, fixtureDir, agent, lessons = [], maxIters 
       if (!graded.passed) {
         reviewedClean = false;
         feedback = graded.output;
+        trail.push(feedback.slice(0, TRAIL_MAX));
         continue;
       }
       if (!review) break;
@@ -55,6 +58,7 @@ export async function runTask({ task, fixtureDir, agent, lessons = [], maxIters 
       if (reviewedClean) break;
       feedback =
         'Tests pass, but review found blocking issues:\n' + blocking.map((f) => `- ${f.file}: ${f.issue}`).join('\n');
+      trail.push(feedback.slice(0, TRAIL_MAX));
     }
     return {
       taskId: task.id,
@@ -66,6 +70,7 @@ export async function runTask({ task, fixtureDir, agent, lessons = [], maxIters 
       reviewedClean,
       costUsd,
       ms: Date.now() - start,
+      trail,
       lessonIds: lessons.map((l) => l.id),
       diff: ws.diff(),
     };

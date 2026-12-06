@@ -34,6 +34,8 @@ test('retries with test output as feedback, then passes', async () => {
   assert.match(agent.calls[0].prompt, /- Be tidy\./);
   assert.match(agent.calls[0].prompt, /\(none\)/);
   assert.match(agent.calls[1].prompt, /add sums/);
+  assert.equal(r.trail.length, 1);
+  assert.match(r.trail[0], /add sums/);
   assert.deepEqual(agent.calls[0].tools, ['Read', 'Edit', 'Write', 'Glob', 'Grep']);
 });
 
@@ -42,6 +44,7 @@ test('first try pass', async () => {
   assert.equal(r.iterations, 1);
   assert.equal(r.firstTryPass, true);
   assert.equal(r.finalPass, true);
+  assert.deepEqual(r.trail, []);
 });
 
 test('respects maxIters', async () => {
@@ -101,4 +104,13 @@ test('unparseable review counts as a parse error and does not block', async () =
   assert.equal(r.iterations, 1);
   assert.equal(r.reviewParseErrors, 1);
   assert.equal(r.reviewedClean, true);
+});
+
+test('trail holds review findings too, and truncates to 1500 chars', async () => {
+  const agent = createFakeAgent([fix(), verdict([blocker]), idle(), clean()]);
+  const r = await runTask({ task, fixtureDir, agent });
+  assert.deepEqual(r.trail, ['Tests pass, but review found blocking issues:\n- src/add.js: not re-exported from index']);
+  const long = { ...blocker, issue: 'x'.repeat(3000) };
+  const r2 = await runTask({ task, fixtureDir, agent: createFakeAgent([fix(), verdict([long]), idle(), clean()]) });
+  assert.equal(r2.trail[0].length, 1500);
 });
