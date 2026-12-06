@@ -1,0 +1,70 @@
+import { spawn } from 'node:child_process';
+
+/**
+ * Run the Claude Code CLI headlessly. The prompt is sent via stdin.
+ * @param {{prompt: string, cwd?: string, model?: string, tools?: string[], timeoutMs?: number}} opts
+ * @returns {Promise<{text: string, costUsd: number, isError: boolean}>}
+ */
+export function runAgent({ prompt, cwd, model = 'sonnet', tools = [], timeoutMs = 600000 }) {
+  const bin = process.env.RATCHET_CLAUDE_BIN || 'claude';
+  const args = ['-p', '--output-format', 'json', '--model', model, '--permission-mode', 'acceptEdits'];
+  if (tools.length > 0) args.push('--allowedTools', ...tools);
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const done = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(value);
+    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      done(reject, new Error(`claude timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', (err) => done(reject, err));
+    child.stdin.on('error', () => {}); // child may exit before reading; close handler reports it
+    child.on('close', (code, signal) => {
+      if (code !== 0) {
+        return done(reject, new Error(`claude exited with ${code ?? signal}: ${stderr.trim()}`));
+      }
+      let json;
+      try {
+        json = JSON.parse(stdout);
+      } catch {
+        return done(reject, new Error(`could not parse claude output: ${stdout.slice(0, 200)}`));
+      }
+      done(resolve, {
+        text: json.result ?? '',
+        costUsd: json.total_cost_usd ?? 0,
+        isError: Boolean(json.is_error),
+      });
+    });
+    child.stdin.end(prompt);
+  });
+}
+
+/**
+ * Build a stand-in for runAgent that plays back scripted steps in order.
+ * A step is `async ({prompt, cwd, model, tools}) => ({text, costUsd})`; it may edit files in cwd.
+ * @param {Array<Function>} steps
+ */
+export function createFakeAgent(steps) {
+  let next = 0;
+  async function fakeAgent(args) {
+    fakeAgent.calls.push(args);
+    if (next >= steps.length) {
+      throw new Error(`fake agent ran out of steps (call ${next + 1}, only ${steps.length} steps)`);
+    }
+    const result = await steps[next++](args);
+    return { text: '', costUsd: 0, isError: false, ...result };
+  }
+  fakeAgent.calls = [];
+  return fakeAgent;
+}

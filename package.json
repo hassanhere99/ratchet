@@ -1,0 +1,9 @@
+{
+  "name": "ratchet",
+  "version": "0.0.0",
+  "description": "An agent loop that gets measurably better at your repo over time.",
+  "type": "module",
+  "bin": { "ratchet": "bin/ratchet.js" },
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test" }
+}
