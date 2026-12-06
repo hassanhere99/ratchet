@@ -2,12 +2,12 @@ import { spawn } from 'node:child_process';
 
 /**
  * Run the Claude Code CLI headlessly. The prompt is sent via stdin.
- * @param {{prompt: string, cwd?: string, model?: string, tools?: string[], timeoutMs?: number}} opts
+ * @param {{prompt: string, cwd?: string, model?: string, tools?: string[], permissionMode?: string, timeoutMs?: number}} opts
  * @returns {Promise<{text: string, costUsd: number, isError: boolean}>}
  */
-export function runAgent({ prompt, cwd, model = 'sonnet', tools = [], timeoutMs = 600000 }) {
+export function runAgent({ prompt, cwd, model = 'sonnet', tools = [], permissionMode = 'acceptEdits', timeoutMs = 600000 }) {
   const bin = process.env.RATCHET_CLAUDE_BIN || 'claude';
-  const args = ['-p', '--output-format', 'json', '--model', model, '--permission-mode', 'acceptEdits'];
+  const args = ['-p', '--output-format', 'json', '--model', model, '--permission-mode', permissionMode];
   if (tools.length > 0) args.push('--allowedTools', ...tools);
 
   return new Promise((resolve, reject) => {
