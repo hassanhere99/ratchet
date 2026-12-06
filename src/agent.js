@@ -32,7 +32,12 @@ export function runAgent({ prompt, cwd, model = 'sonnet', tools = [], permission
     child.stdin.on('error', () => {}); // child may exit before reading; close handler reports it
     child.on('close', (code, signal) => {
       if (code !== 0) {
-        return done(reject, new Error(`claude exited with ${code ?? signal}: ${stderr.trim()}`));
+        // The CLI often reports the real reason (e.g. auth) as JSON on stdout, not stderr.
+        let detail = stderr.trim();
+        try {
+          detail = JSON.parse(stdout).result || detail;
+        } catch {}
+        return done(reject, new Error(`claude exited with ${code ?? signal}: ${detail}`));
       }
       let json;
       try {
@@ -40,6 +45,8 @@ export function runAgent({ prompt, cwd, model = 'sonnet', tools = [], permission
       } catch {
         return done(reject, new Error(`could not parse claude output: ${stdout.slice(0, 200)}`));
       }
+      // An API failure must not look like a failed attempt, or it would skew pass rates.
+      if (json.is_error) return done(reject, new Error(`claude reported an error: ${json.result ?? 'unknown'}`));
       done(resolve, {
         text: json.result ?? '',
         costUsd: json.total_cost_usd ?? 0,

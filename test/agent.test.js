@@ -77,6 +77,19 @@ test('runAgent rejects on non-zero exit', () =>
     await assert.rejects(runAgent({ prompt: 'x', cwd: os.tmpdir() }), /exited with 3: boom/);
   }));
 
+test('runAgent surfaces the JSON error reason from stdout', () =>
+  withFakeBin(
+    `console.log(JSON.stringify({ is_error: true, result: 'Authentication error' })); process.exit(1);`,
+    async () => {
+      await assert.rejects(runAgent({ prompt: 'x', cwd: os.tmpdir() }), /exited with 1: Authentication error/);
+    },
+  ));
+
+test('runAgent rejects when the CLI reports is_error with exit 0', () =>
+  withFakeBin(`console.log(JSON.stringify({ is_error: true, result: 'rate limited' }));`, async () => {
+    await assert.rejects(runAgent({ prompt: 'x', cwd: os.tmpdir() }), /claude reported an error: rate limited/);
+  }));
+
 test('runAgent rejects on unparseable output', () =>
   withFakeBin(`console.log('not json');`, async () => {
     await assert.rejects(runAgent({ prompt: 'x', cwd: os.tmpdir() }), /could not parse/);
