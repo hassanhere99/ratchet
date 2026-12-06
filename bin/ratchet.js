@@ -5,21 +5,17 @@ import { runAgent } from '../src/agent.js';
 import fs from 'node:fs';
 import { runTask } from '../src/loop.js';
 import { learnFromRun } from '../src/learn.js';
+import { runBench } from '../src/bench.js';
+import { buildReport } from '../src/report.js';
 import { applyOps, loadLessons, recordOutcome, saveLessons, score, selectLessons } from '../src/lessons.js';
 
 const USAGE = `ratchet run <taskDir> [--fixture bench/fixture] [--model sonnet] [--max-iters 3] [--no-review] [--show-diff] [--lessons file]
-ratchet bench [--epochs 4] [--no-lessons] [--budget-usd 30]
-ratchet report            # prints table + writes .ratchet/chart.svg
+ratchet bench [--epochs 4] [--no-lessons] [--budget-usd 30] [--tasks t01,t11] [--fresh] [--model sonnet]
+ratchet report [--bench <id>]  # prints table + writes .ratchet/chart.svg and report.md
 ratchet lessons [--file .ratchet/lessons.json]  # list active/pruned lessons with scores
 `;
 
-// Subcommand -> phase that implements it. Later phases replace the stub.
-const commands = {
-  run: 2,
-  bench: 6,
-  report: 6,
-  lessons: 5,
-};
+const commands = { run: 1, bench: 1, report: 1, lessons: 1 };
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -32,6 +28,12 @@ const { values, positionals } = parseArgs({
     'no-review': { type: 'boolean', default: false },
     'show-diff': { type: 'boolean', default: false },
     lessons: { type: 'string' },
+    epochs: { type: 'string', default: '4' },
+    'no-lessons': { type: 'boolean', default: false },
+    'budget-usd': { type: 'string', default: '30' },
+    tasks: { type: 'string' },
+    fresh: { type: 'boolean', default: false },
+    bench: { type: 'string' },
     file: { type: 'string', default: '.ratchet/lessons.json' },
   },
 });
@@ -79,7 +81,20 @@ if (cmd === 'run') {
   for (const l of lessons) {
     console.log([l.id, l.status, l.uses, l.firstTryPasses, score(l).toFixed(2), l.rule].join('\t'));
   }
-} else {
-  console.error(`ratchet ${cmd}: not implemented yet (phase ${commands[cmd]})`);
-  process.exit(1);
+} else if (cmd === 'bench') {
+  const res = await runBench({
+    agent: runAgent,
+    epochs: Number(values.epochs),
+    noLessons: values['no-lessons'],
+    budgetUsd: Number(values['budget-usd']),
+    tasks: values.tasks ? values.tasks.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
+    fresh: values.fresh,
+    model: values.model,
+  });
+  console.log(JSON.stringify(res, null, 2));
+} else if (cmd === 'report') {
+  const { markdown, svg } = buildReport('.ratchet/runs.jsonl', { benchId: values.bench });
+  fs.writeFileSync('.ratchet/chart.svg', svg);
+  fs.writeFileSync('.ratchet/report.md', markdown);
+  process.stdout.write(markdown);
 }
