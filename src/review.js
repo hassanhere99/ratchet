@@ -1,4 +1,5 @@
 import { render } from './prompts.js';
+import { extractJson } from './json.js';
 
 const TOOLS = ['Read', 'Glob', 'Grep'];
 
@@ -14,10 +15,7 @@ export async function review({ agent, task, diff, cwd, model }) {
   const costUsd = res.costUsd ?? 0;
   try {
     const text = res.text ?? '';
-    const start = text.indexOf('{');
-    const end = text.lastIndexOf('}');
-    if (start < 0 || end < start) throw new Error('no JSON object in reviewer output');
-    const parsed = JSON.parse(text.slice(start, end + 1));
+    const parsed = extractJson(text);
     if (!Array.isArray(parsed.findings)) throw new Error('missing findings array');
     const findings = parsed.findings
       .filter((f) => f && (f.severity === 'blocking' || f.severity === 'minor'))
