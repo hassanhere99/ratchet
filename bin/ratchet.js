@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { runAgent } from '../src/agent.js';
 import { runTask } from '../src/loop.js';
 
-const USAGE = `ratchet run <taskDir> [--fixture bench/fixture] [--model sonnet] [--max-iters 3] [--show-diff]
+const USAGE = `ratchet run <taskDir> [--fixture bench/fixture] [--model sonnet] [--max-iters 3] [--no-review] [--show-diff]
 ratchet bench [--epochs 4] [--no-lessons] [--budget-usd 30]
 ratchet report            # prints table + writes .ratchet/chart.svg
 ratchet lessons           # list active/pruned lessons with scores
@@ -26,6 +26,7 @@ const { values, positionals } = parseArgs({
     fixture: { type: 'string', default: 'bench/fixture' },
     model: { type: 'string', default: 'sonnet' },
     'max-iters': { type: 'string', default: '3' },
+    'no-review': { type: 'boolean', default: false },
     'show-diff': { type: 'boolean', default: false },
   },
 });
@@ -51,6 +52,7 @@ if (cmd === 'run') {
     agent: runAgent,
     maxIters: Number(values['max-iters']),
     model: values.model,
+    review: !values['no-review'],
   });
   if (!values['show-diff']) delete result.diff;
   console.log(JSON.stringify(result, null, 2));

@@ -67,6 +67,8 @@ test('runAgent passes the expected args', () =>
       const res = await runAgent({ prompt: 'x', cwd: os.tmpdir(), model: 'opus', tools: ['Read', 'Edit'] });
       assert.equal(res.text, '-p --output-format json --model opus --permission-mode acceptEdits --allowedTools Read Edit');
       assert.equal(res.costUsd, 0);
+      const ro = await runAgent({ prompt: 'x', cwd: os.tmpdir(), permissionMode: 'default', tools: ['Read'] });
+      assert.equal(ro.text, '-p --output-format json --model sonnet --permission-mode default --allowedTools Read');
     },
   ));
 
