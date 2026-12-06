@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createFakeAgent } from '../src/agent.js';
+import { runTask } from '../src/loop.js';
+
+const fixtureDir = new URL('./fixtures/fixture', import.meta.url).pathname;
+const task = { id: 't1', dir: new URL('./fixtures/task', import.meta.url).pathname };
+
+const noHidden = (cwd) => assert.equal(fs.existsSync(path.join(cwd, '__hidden__')), false);
+const idle = (cost = 0) => async ({ cwd }) => {
+  noHidden(cwd);
+  return { costUsd: cost };
+};
+const fix = (cost = 0) => async ({ cwd }) => {
+  noHidden(cwd);
+  fs.writeFileSync(path.join(cwd, 'src/add.js'), 'export const add = (a, b) => a + b;\n');
+  return { costUsd: cost };
+};
+
+test('retries with test output as feedback, then passes', async () => {
+  const agent = createFakeAgent([idle(), fix()]);
+  const r = await runTask({ task, fixtureDir, agent, lessons: [{ id: 'L1', rule: 'Be tidy.' }] });
+  assert.equal(r.taskId, 't1');
+  assert.equal(r.iterations, 2);
+  assert.equal(r.firstTryPass, false);
+  assert.equal(r.finalPass, true);
+  assert.deepEqual(r.lessonIds, ['L1']);
+  assert.match(r.diff, /a \+ b/);
+  assert.match(agent.calls[0].prompt, /- Be tidy\./);
+  assert.match(agent.calls[0].prompt, /\(none\)/);
+  assert.match(agent.calls[1].prompt, /add sums/);
+  assert.deepEqual(agent.calls[0].tools, ['Read', 'Edit', 'Write', 'Glob', 'Grep']);
+});
+
+test('first try pass', async () => {
+  const r = await runTask({ task, fixtureDir, agent: createFakeAgent([fix()]) });
+  assert.equal(r.iterations, 1);
+  assert.equal(r.firstTryPass, true);
+  assert.equal(r.finalPass, true);
+});
+
+test('respects maxIters', async () => {
+  const agent = createFakeAgent([idle(), idle(), idle(), idle()]);
+  const r = await runTask({ task, fixtureDir, agent, maxIters: 2 });
+  assert.equal(r.iterations, 2);
+  assert.equal(r.finalPass, false);
+  assert.equal(agent.calls.length, 2);
+});
+
+test('sums cost across calls', async () => {
+  const r = await runTask({ task, fixtureDir, agent: createFakeAgent([idle(0.25), fix(0.5)]) });
+  assert.equal(r.costUsd, 0.75);
+});
+
+test('cleans up the workspace', async () => {
+  const agent = createFakeAgent([fix()]);
+  await runTask({ task, fixtureDir, agent });
+  assert.equal(fs.existsSync(agent.calls[0].cwd), false);
+});
