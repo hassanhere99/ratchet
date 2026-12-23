@@ -13,9 +13,14 @@ export function createBudget(agent, limitUsd) {
       if (exhausted()) {
         throw Object.assign(new Error(`budget $${limitUsd} reached`), { code: 'BUDGET_EXHAUSTED' });
       }
-      const res = await agent(args);
-      spent += res.costUsd ?? 0;
-      return res;
+      try {
+        const res = await agent(args);
+        spent += res.costUsd ?? 0;
+        return res;
+      } catch (err) {
+        spent += err?.costUsd ?? 0;
+        throw err;
+      }
     },
     spentUsd: () => spent,
     exhausted,
