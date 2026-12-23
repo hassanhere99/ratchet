@@ -82,11 +82,18 @@ if (cmd === 'run') {
     console.log([l.id, l.status, l.uses, l.firstTryPasses, score(l).toFixed(2), l.rule].join('\t'));
   }
 } else if (cmd === 'bench') {
+  // A missing value parses as `true` and a typo as NaN; either would break the cap.
+  const raw = values['budget-usd'];
+  const budgetUsd = typeof raw === 'string' ? Number(raw) : NaN;
+  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
+    process.stderr.write(`ratchet bench: --budget-usd must be a number above 0, got "${raw}"\n`);
+    process.exit(2);
+  }
   const res = await runBench({
     agent: runAgent,
     epochs: Number(values.epochs),
     noLessons: values['no-lessons'],
-    budgetUsd: Number(values['budget-usd']),
+    budgetUsd,
     tasks: values.tasks ? values.tasks.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
     fresh: values.fresh,
     model: values.model,
