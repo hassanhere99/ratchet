@@ -1,5 +1,7 @@
 # ratchet
 
+[![CI](https://github.com/hassanhere99/ratchet/actions/workflows/ci.yml/badge.svg)](https://github.com/hassanhere99/ratchet/actions/workflows/ci.yml)
+
 An agent loop that gets measurably better at **your repo** over time, and proves it with a chart.
 
 ## The claim
