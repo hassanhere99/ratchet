@@ -39,7 +39,7 @@ node bin/ratchet.js report                                 # table + .ratchet/ch
 
 (`ratchet` is the `bin` entry in package.json; `npm link` to get it on your PATH.)
 
-**Warning:** `bench` drives the real `claude` CLI and costs real money. Always set `--budget-usd`; the run stops cleanly once it is reached.
+**Warning:** `bench` drives the real `claude` CLI and costs real money. Always set `--budget-usd` (default 30). It is checked before every agent call, so a run can overshoot by at most one call; a task cut off part-way is not recorded, though its cost is in the total. A call that itself fails is not counted, even though it may have cost money.
 
 **Control run.** Before believing any improvement, run once with `--no-lessons` (use `--fresh` so the runs file only holds that bench). With the same number of epochs and no learning, any change across epochs is pure noise, which tells you how big a "lift" has to be to mean anything. Note that `report` shows the latest bench by default; use `--bench <id>` for others.
 

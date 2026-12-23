@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createBudget } from './budget.js';
 import { runTask } from './loop.js';
 import { learnFromRun } from './learn.js';
 import { applyOps, loadLessons, pruneLessons, recordOutcome, saveLessons, selectLessons } from './lessons.js';
@@ -38,17 +39,20 @@ export async function runBench({
 
   const benchId = `b-${new Date().toISOString()}`;
   const store = loadLessons(lessonsFile);
-  let total = 0;
+  const budget = createBudget(agent, budgetUsd);
   let stoppedForBudget = false;
   let baselineRate = 0;
 
-  /** Run one task; returns false (and writes nothing) if the budget is spent. */
+  const stopForBudget = () => {
+    stoppedForBudget = true;
+    log(`budget $${budgetUsd} reached ($${budget.spentUsd().toFixed(2)} spent); stopping`);
+    return null;
+  };
+
+  /** Run one task; returns null (and writes nothing) if the budget is spent before the task finishes. */
   async function step(epoch, splitName, taskId, { learn }) {
-    if (total >= budgetUsd) {
-      stoppedForBudget = true;
-      log(`budget $${budgetUsd} reached ($${total.toFixed(2)} spent); stopping`);
-      return null;
-    }
+    if (budget.exhausted()) return stopForBudget();
+    const spentBefore = budget.spentUsd();
     const lessons = epoch === 0 || noLessons ? [] : selectLessons(store);
     const runId = `${benchId}-e${epoch}-${taskId}`;
     const activeLessons = noLessons || epoch === 0 ? 0 : store.lessons.filter((l) => l.status === 'active').length;
@@ -56,41 +60,45 @@ export async function runBench({
     let run;
     let learned = null;
     try {
-      run = await runTask({ task: { id: taskId, dir }, fixtureDir, agent, lessons, model });
+      run = await runTask({ task: { id: taskId, dir }, fixtureDir, agent: budget.agent, lessons, model });
       if (learn) {
         try {
           const taskText = fs.readFileSync(path.join(dir, 'task.md'), 'utf8').trim();
-          const res = await learnFromRun({ agent, run, taskText, store, model });
+          const res = await learnFromRun({ agent: budget.agent, run, taskText, store, model });
           if (res.parseError) log(`learn: could not parse output (${res.parseError})`);
-          run.costUsd += res.costUsd;
           learned = applyOps(store, res.ops, runId);
         } catch (err) {
+          // The task itself finished, so it is still recorded; only the lesson is skipped.
+          if (err.code === 'BUDGET_EXHAUSTED') stoppedForBudget = true;
           log(`learn failed for ${taskId}: ${err.message}`);
         }
         recordOutcome(store, run.lessonIds, run.firstTryPass);
         saveLessons(lessonsFile, store);
       }
     } catch (err) {
+      // A task cut off by the budget is not a failed attempt: recording it would skew pass rates.
+      if (err.code === 'BUDGET_EXHAUSTED') return stopForBudget();
       log(`run failed for ${taskId}: ${err.message}`);
       run = {
         taskId, iterations: 0, firstTryPass: false, finalPass: false, blockingFindings: 0,
-        reviewParseErrors: 0, reviewedClean: false, costUsd: 0, ms: 0, lessonIds: lessons.map((l) => l.id),
+        reviewParseErrors: 0, reviewedClean: false, ms: 0, lessonIds: lessons.map((l) => l.id),
         error: err.message,
       };
     }
+    // Metered here so that calls completed before a throw are counted too.
+    const costUsd = budget.spentUsd() - spentBefore;
     const row = {
       benchId, runId, epoch, split: splitName, taskId,
       iterations: run.iterations, firstTryPass: run.firstTryPass, finalPass: run.finalPass,
       blockingFindings: run.blockingFindings, reviewParseErrors: run.reviewParseErrors,
-      reviewedClean: run.reviewedClean, costUsd: run.costUsd, ms: run.ms,
+      reviewedClean: run.reviewedClean, costUsd, ms: run.ms,
       lessonIds: run.lessonIds, activeLessons, learned,
     };
     if (run.error) row.error = run.error;
     fs.appendFileSync(runsFile, JSON.stringify(row) + '\n');
-    total += run.costUsd;
     log(
       `e${epoch} ${splitName} ${taskId} ${run.finalPass ? 'pass' : 'FAIL'}${run.firstTryPass ? '' : ' (not first try)'} ` +
-        `iters=${run.iterations} $${run.costUsd.toFixed(2)} total $${total.toFixed(2)}`,
+        `iters=${run.iterations} $${costUsd.toFixed(2)} total $${budget.spentUsd().toFixed(2)}`,
     );
     return row;
   }
@@ -119,5 +127,5 @@ export async function runBench({
       }
     }
   }
-  return { benchId, stoppedForBudget, totalCostUsd: total };
+  return { benchId, stoppedForBudget, totalCostUsd: budget.spentUsd() };
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { runBench } from '../src/bench.js';
 import { buildReport } from '../src/report.js';
 import { loadLessons } from '../src/lessons.js';
@@ -96,9 +97,61 @@ test('budget stop is clean: no further runs written', async () => {
   const res = await runBench(base(outDir, agent, { budgetUsd: 2, epochs: 3, noLessons: true }));
   assert.equal(res.stoppedForBudget, true);
   const runs = readRuns(outDir);
-  assert.equal(runs.length, 2);
-  assert.equal(res.totalCostUsd, runs.reduce((s, r) => s + r.costUsd, 0));
-  assert.ok(res.totalCostUsd >= 2);
+  assert.equal(runs.length, 1); // the second task is cut off after one build
+  assert.equal(runs[0].costUsd, 1.5);
+  assert.equal(res.totalCostUsd, 2);
+});
+
+test('budget is checked before every agent call, not just between tasks', async () => {
+  const outDir = tmp();
+  const agent = routingAgent({ cost: 0.5 }); // never fixes, so one task wants 3 builds
+  const res = await runBench(base(outDir, agent, { budgetUsd: 1, epochs: 0, noLessons: true }));
+  assert.equal(agent.prompts.length, 2);
+  assert.equal(res.totalCostUsd, 1);
+  assert.equal(res.stoppedForBudget, true);
+  assert.equal(fs.existsSync(path.join(outDir, 'runs.jsonl')), false); // cut off, so not a failed attempt
+});
+
+test('a task cut off before review is not recorded', async () => {
+  const outDir = tmp();
+  const agent = routingAgent({ fixes: () => true, cost: 1 });
+  const res = await runBench(base(outDir, agent, { budgetUsd: 1, epochs: 0, noLessons: true }));
+  assert.equal(agent.prompts.length, 1);
+  assert.equal(res.totalCostUsd, 1);
+  assert.equal(res.stoppedForBudget, true);
+  assert.equal(fs.existsSync(path.join(outDir, 'runs.jsonl')), false);
+});
+
+test('a refused learn call keeps the finished run and reports the budget stop', async () => {
+  const outDir = tmp();
+  const agent = routingAgent({ cost: 0.5 }); // epoch 0 and epoch 1 train runs cost $1.50 each
+  const res = await runBench(base(outDir, agent, { budgetUsd: 3, tasks: ['a1'] }));
+  assert.equal(agent.learns, 0);
+  assert.equal(res.totalCostUsd, 3);
+  assert.equal(res.stoppedForBudget, true);
+  assert.deepEqual(readRuns(outDir).map((r) => [r.costUsd, r.learned]), [[1.5, null], [1.5, null]]);
+});
+
+test('money spent before a mid-task error is still counted', async () => {
+  const outDir = tmp();
+  let n = 0;
+  const agent = routingAgent({ cost: 0.5, throwOn: () => ++n === 2 });
+  const res = await runBench(base(outDir, agent, { epochs: 0, noLessons: true, tasks: ['a1'] }));
+  const [run] = readRuns(outDir);
+  assert.equal(run.error, 'claude exploded');
+  assert.equal(run.costUsd, 0.5);
+  assert.equal(res.totalCostUsd, 0.5);
+});
+
+test('CLI rejects a --budget-usd that is not a finite number above 0', () => {
+  const bin = new URL('../bin/ratchet.js', import.meta.url).pathname;
+  const cwd = tmp(); // no bench/ here and no claude binary: this can never spend money
+  const env = { ...process.env, RATCHET_CLAUDE_BIN: path.join(cwd, 'no-claude') };
+  for (const args of [['abc'], ['0'], ['-5'], ['Infinity'], ['']].map((v) => [`--budget-usd=${v}`]).concat([['--budget-usd']])) {
+    const r = spawnSync(process.execPath, [bin, 'bench', ...args], { cwd, env, encoding: 'utf8' });
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /--budget-usd must be a number above 0/);
+  }
 });
 
 test('a throwing agent is recorded with error and the bench continues', async () => {
